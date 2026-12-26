@@ -4,7 +4,7 @@
 #   -Play <id>       mounts the disc, plays that game, then ejects the disc (used by the shortcuts)
 # Games are kept in games.json beside this script. Paths there may be relative to this folder.
 param([string]$Play)
-$Version = '1.1.0'
+$Version = '1.1.1'
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Net.Http, System.IO.Compression, System.IO.Compression.FileSystem
@@ -282,8 +282,21 @@ function Find-GameFiles([string]$dir, [string]$title) {
         Unsupported = @($files | Where-Object { $_.Extension -in '.cue', '.mdf', '.mds', '.nrg', '.ccd', '.cdi' } | ForEach-Object Name)
     }
 }
-# After an installer has run, its new Start menu and desktop shortcuts lead to the game.
-function Find-NewPrograms([datetime]$since, [string]$title) {
+function Get-InstalledApps {
+    foreach ($root in 'HKLM:\SOFTWARE\Microsoft', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft', 'HKCU:\SOFTWARE\Microsoft') {
+        Get-ItemProperty "$root\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue | Where-Object DisplayName | ForEach-Object {
+            [pscustomobject]@{ Key = $_.PSPath; Name = [string]$_.DisplayName; Folder = ([string]$_.InstallLocation).Trim('" ').TrimEnd('\') }
+        }
+    }
+}
+function Get-AppPrograms($app) {
+    # Skip apps that give no folder, or one shared with other programs.
+    $shared = "$env:SystemDrive", $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:SystemRoot
+    if (-not $app.Folder -or $app.Folder -in $shared -or -not (Test-Path -LiteralPath $app.Folder -PathType Container)) { return }
+    Get-ChildItem -LiteralPath $app.Folder -Recurse -File -Filter *.exe -ErrorAction SilentlyContinue
+}
+# After an installer has run, its new shortcuts and its new entry in Windows' app list lead to the game.
+function Find-NewPrograms([datetime]$since, [string]$title, $appsBefore) {
     $shell = New-Object -ComObject WScript.Shell
     $targets = foreach ($place in 'CommonPrograms', 'Programs', 'CommonDesktopDirectory', 'DesktopDirectory') {
         $folder = [Environment]::GetFolderPath($place)
@@ -292,8 +305,17 @@ function Find-NewPrograms([datetime]$since, [string]$title) {
             Where-Object { $_.CreationTime -ge $since -or $_.LastWriteTime -ge $since } |
             ForEach-Object { $shell.CreateShortcut($_.FullName).TargetPath }
     }
-    $files = $targets | Where-Object { $_ -like '*.exe' -and $_ -notlike "$env:SystemRoot\*" -and (Test-Path -LiteralPath $_) } | Sort-Object -Unique | Get-Item
-    Sort-Programs $files $title
+    $files = @($targets | Where-Object { $_ -like '*.exe' -and $_ -notlike "$env:SystemRoot\*" -and (Test-Path -LiteralPath $_) } | Get-Item)
+    $files += @(Get-InstalledApps | Where-Object Key -notin @($appsBefore | ForEach-Object Key) | ForEach-Object { Get-AppPrograms $_ })
+    Sort-Programs ($files | Sort-Object FullName -Unique) $title
+}
+# An installed app whose name is part of the zip's name, such as "Some Game 2" for "Some Game 2 Gold".
+function Find-InstalledApp([string]$title) {
+    $wanted = ' ' + (($title.ToLower() -replace '[^a-z0-9]+', ' ').Trim()) + ' '
+    Get-InstalledApps | ForEach-Object {
+        $name = ($_.Name.ToLower() -replace '[^a-z0-9]+', ' ').Trim()
+        if ($name.Length -ge 4 -and $wanted.Contains(" $name ") -and @(Sort-Programs (Get-AppPrograms $_) $title).Count) { $_ }
+    } | Sort-Object { - $_.Name.Length } | Select-Object -First 1
 }
 
 # ---------- Updates ----------
@@ -376,6 +398,9 @@ function Show-GameDialog($game, $suggest) {
         foreach ($d in $suggest.Programs) { [void]$box.Exe.Items.Add($d) }
         if ($box.Iso.Items.Count) { $box.Iso.SelectedIndex = 0 }
         if ($box.Exe.Items.Count) { $box.Exe.SelectedIndex = 0; $f.Add_Shown($useProgram) }
+        $note = if (-not $box.Exe.Items.Count) { "The game program wasn't found. Choose it with Browse." }
+        elseif (-not $box.Iso.Items.Count) { "No disc image was found. Leave it empty if the game starts without one." }
+        if ($note) { $f.Controls.Add((New-Object Windows.Forms.Label -Property @{ Location = '14,166'; Size = '290,36'; Text = $note })) }
     }
 
     $browseIso.Add_Click({
@@ -485,20 +510,55 @@ function Expand-WithProgress([string]$zip, [string]$dest) {
     }
     $true
 }
+# Waits for the installer to close, then looks for the game. Returns nothing if cancelled.
+function Wait-Installer($process, [datetime]$since, [string]$title, $appsBefore) {
+    $f = New-Object Windows.Forms.Form -Property @{
+        Text = 'Waiting for the installer'; ClientSize = '420,122'; Font = $font; ControlBox = $false
+        FormBorderStyle = 'FixedDialog'; StartPosition = 'CenterParent'
+    }
+    $text = New-Object Windows.Forms.Label -Property @{ Location = '14,14'; Size = '392,54'; Text = "Finish the installer. The game is added when the installer closes, so there is nothing to do here." }
+    $go = New-Object Windows.Forms.Button -Property @{ Text = 'Look now'; Location = '232,80'; Size = '82,28'; DialogResult = 'OK' }
+    $cancel = New-Object Windows.Forms.Button -Property @{ Text = 'Cancel'; Location = '322,80'; Size = '82,28'; DialogResult = 'Cancel' }
+    $f.Controls.AddRange(@($text, $go, $cancel)); $f.CancelButton = $cancel
+    $watch = New-Object Windows.Forms.Timer -Property @{ Interval = 1500 }
+    $watch.Add_Tick({
+        $open = try { $process -and -not $process.HasExited } catch { [bool](Get-Process -Id $process.Id -ErrorAction SilentlyContinue) }
+        if ($open) { return }
+        $watch.Stop()
+        if (@(Find-NewPrograms $since $title $appsBefore).Count) { $f.DialogResult = 'OK'; return }
+        # Some installers hand over to a second program and close early, so keep looking.
+        $text.Text = "The installer closed, but no new game has been found yet. Still looking. If it has finished, choose Look now and pick the game yourself."
+        $watch.Start()
+    })
+    $f.Add_Shown({ $watch.Start() })
+    $answer = $f.ShowDialog($form)
+    $watch.Dispose()
+    if ($answer -eq 'OK') { [pscustomobject]@{ Programs = @(Find-NewPrograms $since $title $appsBefore) } }
+}
 function Install-Game([string]$setup, [string]$disc, $found) {
+    $discs = @($disc | Where-Object { $_ }) + @($found.Discs | Where-Object { $_ -ne $disc })
+    $app = Find-InstalledApp $found.Title
+    if ($app) {
+        $answer = [Windows.Forms.MessageBox]::Show("$($app.Name) is already installed. Add that copy?`n`nChoose No to run the installer again.", $AppName, 'YesNoCancel', 'Question')
+        if ($answer -eq 'Cancel') { return }
+        if ($answer -eq 'Yes') { Add-Game @{ Name = $app.Name; Discs = $discs; Programs = @(Sort-Programs (Get-AppPrograms $app) $found.Title) }; return }
+    }
     $answer = [Windows.Forms.MessageBox]::Show("This game has to be installed first. Run its installer?`n`n$setup`n`nOnly run it if you trust where you got it.", $AppName, 'YesNo', 'Warning', 'Button2')
     if ($answer -ne 'Yes') { $status.Text = 'Not installed. The files are still in the folder you chose.'; return }
+    $before = @(Get-InstalledApps)
     $since = (Get-Date).AddSeconds(-5)
-    Start-Process -FilePath $setup -WorkingDirectory (Split-Path $setup)
-    $answer = [Windows.Forms.MessageBox]::Show("When the installer has finished, choose OK to add the game.", $AppName, 'OKCancel', 'Information')
-    if ($answer -ne 'OK') { return }
-    Add-Game @{ Name = $found.Title; Discs = @($disc | Where-Object { $_ }) + @($found.Discs | Where-Object { $_ -ne $disc }); Programs = @(Find-NewPrograms $since $found.Title) }
+    $process = Start-Process -FilePath $setup -WorkingDirectory (Split-Path $setup) -PassThru
+    $result = Wait-Installer $process $since $found.Title $before
+    if ($result) { Add-Game @{ Name = $found.Title; Discs = $discs; Programs = $result.Programs } }
 }
 function Import-Zip([string]$zip) {
     $title = Get-GameTitle $zip
     $dest = Show-ExtractDialog $zip $title (Get-ZipSize $zip)
     if (-not $dest) { return }
-    if (-not (Expand-WithProgress $zip $dest)) { $status.Text = 'Cancelled. Nothing was kept.'; return }
+    if (Test-Path -LiteralPath $dest -PathType Container) {
+        if ([Windows.Forms.MessageBox]::Show("This folder already exists. Use the files that are in it?`n`n$dest", $AppName, 'YesNo', 'Question') -ne 'Yes') { return }
+    }
+    elseif (-not (Expand-WithProgress $zip $dest)) { $status.Text = 'Cancelled. Nothing was kept.'; return }
     $status.Text = 'Looking for the game...'; $form.Refresh()
     $found = Find-GameFiles $dest $title
     if ($found.Programs.Count) {

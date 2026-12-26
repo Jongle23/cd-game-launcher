@@ -1,0 +1,9 @@
+# Personal game list: contains local file paths
+games.json
+
+# Never commit games or disc images
+*.iso
+*.img
+*.exe
+*.zip
+*.lnk

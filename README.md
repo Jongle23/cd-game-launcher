@@ -31,11 +31,31 @@ To uninstall, delete that folder and the desktop shortcuts.
 1. Install the game first, as you normally would from its disc.
 2. Open CD Game Launcher and choose **Add game**, or drop a disc image on the window.
 3. Pick the disc image and the game's `.exe`.
+   Leave the disc image empty if the game doesn't need one.
 4. Check the CD drive letter. If it wasn't found, start with **Any**.
 5. Choose **Desktop shortcut** if you want one.
 
+## Add a game from a zip
+
+Drop a `.zip` on the window, or choose **Add from zip**. It extracts the zip to a folder you pick, works out what's inside, and fills in the details for you to check:
+
+| In the zip | What happens |
+| --- | --- |
+| A game, with or without a disc image | Suggests the game program and disc |
+| An installer | Asks before running it, then looks for the game it installed |
+| Only a disc image | Mounts it and offers to run the disc's own installer |
+
+Zips can come from anywhere, so nothing in one is trusted. Files that try to land outside the chosen folder are refused, Windows' "downloaded from the internet" mark is kept, and no program is run without asking. It can't tell you whether a program is safe, so only run ones you trust.
+
+Some older games need registry settings that only their installer creates. Copying the game folder isn't enough for those.
+
+## Updates
+
+The launcher asks GitHub for the latest version number at most once a day, and shows a link when there's a newer one. It doesn't download or install anything itself. To turn the daily check off, close the launcher and set `CheckForUpdates` to `false` in `settings.json`, in `%LOCALAPPDATA%\CD Game Launcher`.
+
 ## What it can't do
 
+- **Only `.zip` archives can be opened.** Extract `.7z` and `.rar` files yourself, then use **Add game**.
 - **Only `.iso` and `.img` images work**, because those are what Windows can mount. Convert `.bin`/`.cue`, `.mdf` and `.nrg` images to `.iso` first.
 - **It doesn't get around copy protection.** Discs protected with systems such as SafeDisc or SecuROM usually won't work from an image.
 - **Games that run as administrator can't see the temporary drive letter.** Set the letter to match the one Windows gives the disc, or don't run the game as administrator.
@@ -50,7 +70,7 @@ No games or disc images are included. Use images of discs you own.
 | --- | --- |
 | `CD Game Launcher.ps1` | The launcher |
 | `Install.cmd`, `install.ps1` | Copies it into place and makes the shortcut |
-| `games.json` | Your games. Created beside the installed launcher, and never part of this repo |
+| `games.json`, `settings.json` | Your games and settings. Created beside the installed launcher, and never part of this repo |
 
 ## License
 

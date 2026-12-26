@@ -1,5 +1,6 @@
 # Personal game list: contains local file paths
 games.json
+settings.json
 
 # Never commit games or disc images
 *.iso

@@ -52,4 +52,8 @@ No games or disc images are included. Use images of discs you own.
 | `Install.cmd`, `install.ps1` | Copies it into place and makes the shortcut |
 | `games.json` | Your games. Created beside the installed launcher, and never part of this repo |
 
+## License
+
+[MIT](LICENSE)
+
 Built by [Jongle](https://jongle.me)

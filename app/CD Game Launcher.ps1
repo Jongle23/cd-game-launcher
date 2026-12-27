@@ -4,9 +4,14 @@
 #   -Play <id>       mounts the disc, plays that game, then ejects the disc (used by the shortcuts)
 # Games are kept in games.json beside this script. Paths there may be relative to this folder.
 param([string]$Play)
-$Version = '1.1.1'
+$Version = '1.1.2'
 
 $ErrorActionPreference = 'Stop'
+# The console is hidden, so show anything that stops the launcher from starting.
+trap {
+    [void](New-Object -ComObject WScript.Shell).Popup("CD Game Launcher couldn't start.`n`n$($_.Exception.Message)`n`nLine $($_.InvocationInfo.ScriptLineNumber) of $PSCommandPath", 0, 'CD Game Launcher', 48)
+    exit 1
+}
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Net.Http, System.IO.Compression, System.IO.Compression.FileSystem
 [Windows.Forms.Application]::EnableVisualStyles()
 
@@ -23,7 +28,8 @@ function Show-Error([string]$text) {
 # ---------- Saved games ----------
 function Read-Games {
     if (-not (Test-Path -LiteralPath $ConfigPath)) { return }
-    $data = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    try { $data = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json }
+    catch { throw "The list of games is damaged. Fix or rename this file, then try again:`n$ConfigPath" }
     foreach ($g in $data) { if ($g) { $g } }
 }
 function Save-Games($games) {

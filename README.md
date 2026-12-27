@@ -19,10 +19,13 @@ Many older games remember the CD drive they were installed from and only look th
 
 Needs Windows 10 or 11. There is nothing else to install, and it doesn't need admin rights.
 
-1. Download this repo (**Code > Download ZIP**) and extract it.
-2. Double-click `Install.cmd`. It copies the launcher to `%LOCALAPPDATA%\CD Game Launcher` and adds a desktop shortcut.
+1. Download the zip from the [latest release](https://github.com/Jongle23/cd-game-launcher/releases/latest).
+2. Right-click the zip and choose **Extract All**. It won't work from inside the zip.
+3. In the extracted folder, double-click **Install**. If Windows shows a blue warning, choose **More info**, then **Run anyway**.
 
-Run `Install.cmd` again to update. Your list of games is kept.
+The launcher opens when it's done. After that, open it from the **CD Game Launcher** shortcut on your desktop. The files in the `app` folder aren't meant to be opened directly.
+
+Install copies the launcher to `%LOCALAPPDATA%\CD Game Launcher`. To update, install the new version the same way. Your list of games is kept.
 
 To uninstall, delete that folder and the desktop shortcuts.
 
@@ -68,8 +71,9 @@ No games or disc images are included. Use images of discs you own.
 
 | File | What it is |
 | --- | --- |
-| `CD Game Launcher.ps1` | The launcher |
-| `Install.cmd`, `install.ps1` | Copies it into place and makes the shortcut |
+| `Install.cmd` | Starts the install |
+| `app\install.ps1` | Copies the launcher into place and makes the shortcut |
+| `app\CD Game Launcher.ps1` | The launcher |
 | `games.json`, `settings.json` | Your games and settings. Created beside the installed launcher, and never part of this repo |
 
 ## License

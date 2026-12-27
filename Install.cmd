@@ -1,7 +1,8 @@
 @echo off
 title CD Game Launcher
 if not exist "%~dp0app\install.ps1" goto notextracted
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0app\install.ps1"
+rem Full path, so a fake powershell.exe in this folder is never run.
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0app\install.ps1"
 if errorlevel 1 goto failed
 exit /b 0
 

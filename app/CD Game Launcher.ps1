@@ -4,7 +4,7 @@
 #   -Play <id>       mounts the disc, plays that game, then ejects the disc (used by the shortcuts)
 # Games are kept in games.json beside this script. Paths there may be relative to this folder.
 param([string]$Play)
-$Version = '1.1.2'
+$Version = '1.1.3'
 
 $ErrorActionPreference = 'Stop'
 # The console is hidden, so show anything that stops the launcher from starting.
@@ -20,6 +20,7 @@ $ConfigPath = Join-Path $PSScriptRoot 'games.json'
 $SettingsPath = Join-Path $PSScriptRoot 'settings.json'
 $Repo = 'Jongle23/cd-game-launcher'
 $Mountable = '.iso', '.img'
+$PowerShell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 
 function Show-Error([string]$text) {
     [void][Windows.Forms.MessageBox]::Show($text, $AppName, 'OK', 'Warning')
@@ -162,7 +163,7 @@ function New-GameShortcut($game) {
     foreach ($c in [IO.Path]::GetInvalidFileNameChars()) { $safe = $safe.Replace("$c", '') }
     $file = Join-Path ([Environment]::GetFolderPath('Desktop')) "Play $($safe.Trim()).lnk"
     $s = (New-Object -ComObject WScript.Shell).CreateShortcut($file)
-    $s.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    $s.TargetPath = $PowerShell
     $s.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Play $($game.Id)"
     $s.IconLocation = "$(Resolve-GamePath $game.Exe),0"
     $s.WindowStyle = 7
@@ -187,8 +188,9 @@ function Get-GameTitle([string]$fileName) {
 function Get-SafeZipPath([string]$name, [string]$dest) {
     $n = $name.Replace('/', '\')
     $full = $null
-    if ($n -and $n -notmatch '[:<>"|?*\x00-\x1f]' -and -not $n.StartsWith('\') -and
-        $n -notmatch '(^|\\)[. ]+(\\|$)' -and $n -notmatch '(^|\\)(con|prn|aux|nul|com\d|lpt\d)(\.[^\\]*)?(\\|$)') {
+    # The \u ranges are hidden characters that can make "gpj.exe" read as "exe.jpg".
+    if ($n -and $n -notmatch '[:<>"|?*\x00-\x1f\u200e\u200f\u202a-\u202e\u2066-\u2069]' -and -not $n.StartsWith('\') -and
+        $n -notmatch '(^|\\)[. ]+(\\|$)' -and $n -notmatch '(^|\\)(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[\d\u00b9\u00b2\u00b3]) *(\.[^\\]*)?(\\|$)') {
         $full = [IO.Path]::GetFullPath([IO.Path]::Combine($dest, $n))
     }
     if (-not $full -or -not $full.StartsWith($dest.TrimEnd('\') + '\', 'OrdinalIgnoreCase')) {
@@ -198,7 +200,7 @@ function Get-SafeZipPath([string]$name, [string]$dest) {
 }
 function Get-ZipSize([string]$zip) {
     try { $z = [IO.Compression.ZipFile]::OpenRead($zip) }
-    catch { throw "This zip could not be opened. It may be damaged or incomplete.`n`n$zip" }
+    catch { throw "This zip could not be opened. Windows says:`n$($_.Exception.GetBaseException().Message.Trim())`n`n$zip" }
     try {
         if ($z.Entries.Count -gt 200000) { throw 'This zip contains too many files.' }
         [long]($z.Entries | Measure-Object Length -Sum).Sum
@@ -214,6 +216,9 @@ function Expand-GameZip([string]$zip, [string]$dest, [scriptblock]$progress) {
     if ($total + 200MB -gt $free) { throw "There is not enough free space. This zip needs $([Math]::Ceiling($total / 1MB)) MB." }
 
     $mark = Get-Content -LiteralPath $zip -Stream Zone.Identifier -ErrorAction SilentlyContinue
+    # Drives such as exFAT USB sticks can't store the mark.
+    try { if ((New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($dest))).DriveFormat -notin 'NTFS', 'ReFS') { $mark = $null } } catch { }
+    $files = New-Object -ComObject Scripting.FileSystemObject
     $work = "$dest.partial"
     if (Test-Path -LiteralPath $work) { throw "Left over from an earlier attempt. Delete it, then try again:`n$work" }
     $z = [IO.Compression.ZipFile]::OpenRead($zip)
@@ -240,9 +245,7 @@ function Expand-GameZip([string]$zip, [string]$dest, [scriptblock]$progress) {
                 }
             }
             finally { $to.Dispose(); $from.Dispose() }
-            if ($mark -and $item.Path -match '\.(exe|msi|cmd|bat|com|scr|ps1|vbs|js|lnk|iso|img)$') {
-                Set-Content -LiteralPath $item.Path -Stream Zone.Identifier -Value $mark
-            }
+            if ($mark) { $s = $files.CreateTextFile("$($item.Path):Zone.Identifier", $true); $s.Write(($mark -join "`r`n") + "`r`n"); $s.Close() }
         }
         [IO.Directory]::Move($work, $dest)
         $finished = $true
@@ -602,7 +605,7 @@ function Add-Dropped([string]$path) {
 }
 # Play runs in its own process, so the disc is still ejected if this window is closed first.
 $playAction = { Invoke-Selected { param($g)
-        Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Play $($g.Id)"
+        Start-Process $PowerShell -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Play $($g.Id)"
         $status.Text = if ($g.Iso) { "Starting $($g.Name). Its disc is ejected when you close the game." } else { "Starting $($g.Name)." } } }
 
 $y = 14

@@ -48,7 +48,7 @@ Drop a `.zip` on the window, or choose **Add from zip**. It extracts the zip to 
 | An installer | Asks before running it, then looks for the game it installed |
 | Only a disc image | Mounts it and offers to run the disc's own installer |
 
-Zips can come from anywhere, so nothing in one is trusted. Files that try to land outside the chosen folder are refused, Windows' "downloaded from the internet" mark is kept, and no program is run without asking. It can't tell you whether a program is safe, so only run ones you trust.
+Zips can come from anywhere, so nothing in one is trusted. Files that try to land outside the chosen folder are refused, Windows' "downloaded from the internet" mark is kept on every file (on drives that can store it), and no program is run without asking. It can't tell you whether a program is safe, so only run ones you trust.
 
 Some older games need registry settings that only their installer creates. Copying the game folder isn't enough for those.
 
